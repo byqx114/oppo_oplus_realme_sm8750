@@ -373,6 +373,80 @@ jobs:
           echo "CONFIG_KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG=y" >> ./common/arch/arm64/configs/gki_defconfig
           echo "CONFIG_KSU_SUSFS_OPEN_REDIRECT=y" >> ./common/arch/arm64/configs/gki_defconfig
           echo "CONFIG_KSU_SUSFS_SUS_MAP=y" >> ./common/arch/arm64/configs/gki_defconfig
+
+      - name: 移植 ADIOS I/O 调度器与 Re:Kernel
+        run: |
+          cd kernel_workspace/common
+          python3 "$GITHUB_WORKSPACE/other_patch/port/apply_adios_rekernel.py" . "$GITHUB_WORKSPACE/other_patch/port"
+
+      - name: 移植 NoMount
+        run: |
+          set -euo pipefail
+          cd kernel_workspace/common
+          NOMOUNT_SHA=7914458ca71dfa3a8c162fa97fdb69332db7a690
+          SETUP="$(mktemp)"
+          curl -fsSL --retry 5 --retry-delay 3 "https://raw.githubusercontent.com/maxsteeel/nomount/${NOMOUNT_SHA}/kernel/setup.sh" -o "$SETUP"
+          chmod +x "$SETUP"
+          if [ ! -d NoMount ]; then git clone --no-checkout https://github.com/maxsteeel/nomount.git NoMount; fi
+          git -C NoMount fetch --depth=1 origin "$NOMOUNT_SHA"
+          git -C NoMount checkout --detach -q "$NOMOUNT_SHA"
+          "$SETUP" "$NOMOUNT_SHA"
+          test -L fs/nomount
+          echo "CONFIG_NOMOUNT=y" >> arch/arm64/configs/gki_defconfig
+
+      - name: 移植 VPN Hide (built-in)
+        run: |
+          set -euo pipefail
+          VPNHIDE_SHA=be311d6d4a9d002f6663b31ed5a2f19a382f836f
+          rm -rf "$RUNNER_TEMP/vpnhide"
+          git init -q "$RUNNER_TEMP/vpnhide"
+          git -C "$RUNNER_TEMP/vpnhide" fetch -q --depth=1 https://github.com/okhsunrog/vpnhide "$VPNHIDE_SHA"
+          git -C "$RUNNER_TEMP/vpnhide" checkout -q --detach FETCH_HEAD
+          cd kernel_workspace/common
+          OUT="$RUNNER_TEMP/vpnhide-review"
+          set +e
+          RES="$(python3 -I "$GITHUB_WORKSPACE/other_patch/port/vpnhide_integrate.py" \
+            --vpnhide "$RUNNER_TEMP/vpnhide" --kernel "$PWD" --kmi android15-6.6 --output "$OUT")"
+          RC=$?
+          set -e
+          echo "$RES"
+          MODE="$(printf '%s\n' "$RES" | sed -n 's/^RESULT=//p' | tail -n1)"
+          if [ "$RC" -ne 0 ]; then echo "ERROR: VPN Hide integration failed"; exit 1; fi
+          echo "CONFIG_VPNHIDE=y" >> arch/arm64/configs/gki_defconfig
+          if [ "$MODE" = "full" ]; then
+            echo "CONFIG_VPNHIDE_FS_HIDING=y" >> arch/arm64/configs/gki_defconfig
+          else
+            echo "CONFIG_VPNHIDE_FS_HIDING=n" >> arch/arm64/configs/gki_defconfig
+          fi
+
+      - name: 移植 USB Arsenal
+        run: |
+          set -euo pipefail
+          rm -rf "$RUNNER_TEMP/USB-Arsenal"
+          git init -q "$RUNNER_TEMP/USB-Arsenal"
+          git -C "$RUNNER_TEMP/USB-Arsenal" fetch -q --depth=1 https://github.com/ravindu644/USB-Arsenal.git refs/heads/main
+          git -C "$RUNNER_TEMP/USB-Arsenal" checkout -q --detach FETCH_HEAD
+          cd kernel_workspace/common
+          SRC="$RUNNER_TEMP/USB-Arsenal/kernel-patches/6.6"
+          if [ -d "$SRC" ]; then
+            for p in "$SRC"/*.patch; do
+              [ -f "$p" ] || continue
+              if patch -p1 --forward --no-backup-if-mismatch --dry-run -f < "$p" >/dev/null 2>&1; then
+                patch -p1 --forward --no-backup-if-mismatch -f < "$p" >/dev/null
+                echo "USB-Arsenal applied: $(basename "$p")"
+              else
+                echo "::warning::USB-Arsenal $(basename "$p") does not apply to this tree; skipped"
+              fi
+            done
+            echo "CONFIG_USB_CONFIGFS=y" >> arch/arm64/configs/gki_defconfig
+            echo "CONFIG_USB_CONFIGFS_MASS_STORAGE=y" >> arch/arm64/configs/gki_defconfig
+            echo "CONFIG_USB_CONFIGFS_F_HID=y" >> arch/arm64/configs/gki_defconfig
+            echo "CONFIG_USB_CONFIGFS_NCM=y" >> arch/arm64/configs/gki_defconfig
+            echo "CONFIG_IP_NF_NAT=y" >> arch/arm64/configs/gki_defconfig
+            echo "CONFIG_IP_NF_TARGET_MASQUERADE=y" >> arch/arm64/configs/gki_defconfig
+          else
+            echo "::warning::USB-Arsenal: no 6.6 patch set found; skipped"
+          fi
           
       - name: 添加 KSU & 其他配置项
         run: |
