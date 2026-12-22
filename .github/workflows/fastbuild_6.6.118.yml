@@ -384,6 +384,70 @@ jobs:
           cd kernel_workspace/common
           python3 "$RUNNER_TEMP/selfrepo/other_patch/port/apply_adios_rekernel.py" . "$RUNNER_TEMP/selfrepo/other_patch/port"
 
+      - name: 应用性能补丁 (KRILIKD reviewed)
+        run: |
+          set -euo pipefail
+          cd kernel_workspace/common
+          KP_REPO="$RUNNER_TEMP/kernel_patches"
+          rm -rf "$KP_REPO"
+          git clone -q --depth=1 https://github.com/WildKernels/kernel_patches.git "$KP_REPO"
+          KP="$KP_REPO/common"
+          KP_COMMIT="$(git -C "$KP_REPO" rev-parse HEAD)"
+          PSCRIPT="$RUNNER_TEMP/selfrepo/.github/scripts/performance_patch_policy.py"
+          POLICY="$RUNNER_TEMP/selfrepo/.github/performance-patch-policy.json"
+          TSV="$(mktemp)"
+          python3 -I "$PSCRIPT" --policy "$POLICY" --channel stable --source-commit "$KP_COMMIT" --format tsv > "$TSV"
+          APPLIED=(); SKIPPED=()
+          try_patch() {
+            local name="$1"; shift
+            local tmp; tmp="$(mktemp)"; cat > "$tmp"
+            if patch -p1 --forward --dry-run "$@" < "$tmp" >/dev/null 2>&1; then
+              patch -p1 --forward "$@" < "$tmp" >/dev/null
+              APPLIED+=("$name")
+            else
+              SKIPPED+=("$name")
+              echo "::warning::Performance: $name does not apply to this tree, skipped"
+            fi
+            rm -f "$tmp"
+          }
+          apply_reviewed_patch() {
+            local name="$1"; shift
+            local decision
+            decision="$(awk -F '\t' -v patch="$name" '$1 == patch { print $2 }' "$TSV")"
+            case "$decision" in
+              apply) try_patch "$name" "$@" ;;
+              candidate_only) echo "::notice::Performance: $name held back in stable" ;;
+              *) echo "::warning::Performance: $name has no stable decision ($decision), skipped" ;;
+            esac
+          }
+          apply_reviewed_patch optimized_mem_operations < "$KP/optimized_mem_operations.patch"
+          if ! grep -q 'ANDROID_KABI' include/linux/fs.h 2>/dev/null; then
+            try_patch file_struct_8bytes_align < "$KP/file_struct_8bytes_align.patch"
+          else
+            echo "file_struct_8bytes_align: skipped on GKI (KMI-sensitive)"
+          fi
+          apply_reviewed_patch reduce_cache_pressure < "$KP/reduce_cache_pressure.patch"
+          apply_reviewed_patch mem_opt_prefetch < "$KP/mem_opt_prefetch.patch"
+          apply_reviewed_patch optimise_memcmp < "$KP/optimise_memcmp.patch"
+          apply_reviewed_patch minimise_wakeup_time < "$KP/minimise_wakeup_time.patch"
+          apply_reviewed_patch int_sqrt < "$KP/int_sqrt.patch"
+          apply_reviewed_patch reduce_gc_thread_sleep_time < "$KP/reduce_gc_thread_sleep_time.patch"
+          apply_reviewed_patch add_timeout_wakelocks_globally < "$KP/add_timeout_wakelocks_globally.patch"
+          apply_reviewed_patch f2fs_reduce_congestion < "$KP/f2fs_reduce_congestion.patch"
+          apply_reviewed_patch reduce_freeze_timeout < "$KP/reduce_freeze_timeout.patch"
+          apply_reviewed_patch clear_page_16bytes_align -F3 < <(sed -e 's/SYM_FUNC_START_PI(clear_page)/SYM_FUNC_START_PI(__pi_clear_page)/' "$KP/clear_page_16bytes_align.patch")
+          FILE="drivers/base/power/wakeup.c"
+          if grep -q "^void pm_system_wakeup(void)" "$FILE" && sed -n '/^void pm_system_wakeup(void)/,/^}/p' "$FILE" | grep -q 'suspend_abort_fs_sync();'; then
+            sed -i '/^void pm_system_wakeup(void)/,/^}/{ /suspend_abort_fs_sync();/d }' "$FILE"
+          fi
+          for p in avoid_extra_s2idle_wake_attempts disable_cache_hot_buddy f2fs_enlarge_min_fsync_blocks increase_sk_mem_packets reduce_pci_pme_wakeups silence_irq_cpu_logspam silence_system_logspam; do
+            apply_reviewed_patch "$p" -F3 < "$KP/$p.patch"
+          done
+          echo "Performance applied (${#APPLIED[@]}): ${APPLIED[*]:-none}"
+          echo "Performance skipped (${#SKIPPED[@]}): ${SKIPPED[*]:-none}"
+          echo "CONFIG_WQ_POWER_EFFICIENT_DEFAULT=y" >> arch/arm64/configs/gki_defconfig
+          echo "CONFIG_KFENCE_SAMPLE_INTERVAL=0" >> arch/arm64/configs/gki_defconfig
+
       - name: 移植 NoMount
         run: |
           set -euo pipefail
@@ -402,7 +466,7 @@ jobs:
       - name: 移植 VPN Hide (built-in)
         run: |
           set -euo pipefail
-          VPNHIDE_SHA=be311d6d4a9d002f6663b31ed5a2f19a382f836f
+          VPNHIDE_SHA=de336b652104abb96e65a0bb6bbb53ad14ea0a6d
           rm -rf "$RUNNER_TEMP/vpnhide"
           git init -q "$RUNNER_TEMP/vpnhide"
           git -C "$RUNNER_TEMP/vpnhide" fetch -q --depth=1 https://github.com/okhsunrog/vpnhide "$VPNHIDE_SHA"
