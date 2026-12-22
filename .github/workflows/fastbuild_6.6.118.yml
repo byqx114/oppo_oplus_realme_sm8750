@@ -156,6 +156,12 @@ jobs:
             sed -i '$i res=$(echo "$res" | sed '\''s/-dirty//g'\'')' "$f"
           done
 
+      - name: 移植风驰 HMBIRD 调度器
+        run: |
+          cd kernel_workspace/common
+          wget "https://github.com/$GITHUB_REPOSITORY/raw/refs/heads/$GITHUB_REF_NAME/other_patch/fengchi_ace_6.patch" -O fengchi_ace_6.patch
+          patch -p1 -F 3 --forward < fengchi_ace_6.patch
+
       - name: 配置ccache目录
         run: |
           echo "CCACHE_DIR=$HOME/.ccache_${{ env.KERNEL_VERSION }}.${{ env.SUB_VERSION }}" >> $GITHUB_ENV
@@ -265,7 +271,7 @@ jobs:
             echo "正在配置 FinaSU..."
             git clone --depth=1 --branch master https://github.com/LyraVoid/FinaSU.git FinaSU
             FINASU_DIR="$PWD/FinaSU" sh FinaSU/kernel/setup.sh --dir "$PWD/FinaSU" master
-            KSU_VERSION=$(git -C FinaSU rev-list --count HEAD 2>/dev/null || echo 33447)
+            KSU_VERSION=$(git -C FinaSU rev-parse --short HEAD 2>/dev/null || echo 33447)
             echo "KSUVER=$KSU_VERSION" >> $GITHUB_ENV
             echo "ksuver=$KSU_VERSION" >> $GITHUB_OUTPUT
           elif [[ ${{ github.event.inputs.ksu_type }} == "ksunext" ]]; then
