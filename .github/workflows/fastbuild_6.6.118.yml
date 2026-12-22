@@ -463,31 +463,6 @@ jobs:
           test -L fs/nomount
           echo "CONFIG_NOMOUNT=y" >> arch/arm64/configs/gki_defconfig
 
-      - name: 移植 VPN Hide (built-in)
-        run: |
-          set -euo pipefail
-          VPNHIDE_SHA=de336b652104abb96e65a0bb6bbb53ad14ea0a6d
-          rm -rf "$RUNNER_TEMP/vpnhide"
-          git init -q "$RUNNER_TEMP/vpnhide"
-          git -C "$RUNNER_TEMP/vpnhide" fetch -q --depth=1 https://github.com/okhsunrog/vpnhide "$VPNHIDE_SHA"
-          git -C "$RUNNER_TEMP/vpnhide" checkout -q --detach FETCH_HEAD
-          cd kernel_workspace/common
-          OUT="$RUNNER_TEMP/vpnhide-review"
-          set +e
-          RES="$(python3 -I "$RUNNER_TEMP/selfrepo/other_patch/port/vpnhide_integrate.py" \
-            --vpnhide "$RUNNER_TEMP/vpnhide" --kernel "$PWD" --kmi android15-6.6 --output "$OUT")"
-          RC=$?
-          set -e
-          echo "$RES"
-          MODE="$(printf '%s\n' "$RES" | sed -n 's/^RESULT=//p' | tail -n1)"
-          if [ "$RC" -ne 0 ]; then echo "ERROR: VPN Hide integration failed"; exit 1; fi
-          echo "CONFIG_VPNHIDE=y" >> arch/arm64/configs/gki_defconfig
-          if [ "$MODE" = "full" ]; then
-            echo "CONFIG_VPNHIDE_FS_HIDING=y" >> arch/arm64/configs/gki_defconfig
-          else
-            echo "CONFIG_VPNHIDE_FS_HIDING=n" >> arch/arm64/configs/gki_defconfig
-          fi
-
       - name: 移植 USB Arsenal
         run: |
           set -euo pipefail
