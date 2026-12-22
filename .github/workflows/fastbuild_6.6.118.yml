@@ -162,6 +162,11 @@ jobs:
           wget "https://github.com/$GITHUB_REPOSITORY/raw/refs/heads/$GITHUB_REF_NAME/other_patch/fengchi_ace_6.patch" -O fengchi_ace_6.patch
           patch -p1 -F 3 --forward < fengchi_ace_6.patch
 
+      - name: 获取移植辅助文件
+        run: |
+          rm -rf "$RUNNER_TEMP/selfrepo"
+          git clone --depth=1 --branch "$GITHUB_REF_NAME" "https://github.com/$GITHUB_REPOSITORY.git" "$RUNNER_TEMP/selfrepo"
+
       - name: 配置ccache目录
         run: |
           echo "CCACHE_DIR=$HOME/.ccache_${{ env.KERNEL_VERSION }}.${{ env.SUB_VERSION }}" >> $GITHUB_ENV
@@ -377,7 +382,7 @@ jobs:
       - name: 移植 ADIOS I/O 调度器与 Re:Kernel
         run: |
           cd kernel_workspace/common
-          python3 "$GITHUB_WORKSPACE/other_patch/port/apply_adios_rekernel.py" . "$GITHUB_WORKSPACE/other_patch/port"
+          python3 "$RUNNER_TEMP/selfrepo/other_patch/port/apply_adios_rekernel.py" . "$RUNNER_TEMP/selfrepo/other_patch/port"
 
       - name: 移植 NoMount
         run: |
@@ -405,7 +410,7 @@ jobs:
           cd kernel_workspace/common
           OUT="$RUNNER_TEMP/vpnhide-review"
           set +e
-          RES="$(python3 -I "$GITHUB_WORKSPACE/other_patch/port/vpnhide_integrate.py" \
+          RES="$(python3 -I "$RUNNER_TEMP/selfrepo/other_patch/port/vpnhide_integrate.py" \
             --vpnhide "$RUNNER_TEMP/vpnhide" --kernel "$PWD" --kmi android15-6.6 --output "$OUT")"
           RC=$?
           set -e
